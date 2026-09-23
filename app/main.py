@@ -69,44 +69,42 @@ def run(companies: list[dict], aggregators: list[dict]) -> list[dict]:
             try:
                 jobs = ats_clients.fetch_company(company)
             except Exception as e:
-                print(f"[WARN] {company['name']}: fetch failed — {e}", file=sys.stderr)
+                print(f"[WARN] {company['name']}: fetch failed — {e}", file=sys.stderr, flush=True)
                 continue
             all_fetched += len(jobs)
             kept = process_jobs(jobs, conn)
             all_candidates.extend(kept)
-            print(f"{company['name']:40s} fetched={len(jobs):4d}  new_candidates={len(kept):3d}")
+            print(f"{company['name']:40s} fetched={len(jobs):4d}  new_candidates={len(kept):3d}", flush=True)
 
         for aggregator in aggregators:
             try:
                 jobs = aggregator_clients.fetch_aggregator(aggregator)
             except Exception as e:
-                print(f"[WARN] {aggregator['name']}: fetch failed — {e}", file=sys.stderr)
+                print(f"[WARN] {aggregator['name']}: fetch failed — {e}", file=sys.stderr, flush=True)
                 continue
             all_fetched += len(jobs)
             kept = process_jobs(jobs, conn)
             all_candidates.extend(kept)
-            print(f"{aggregator['name']:40s} fetched={len(jobs):4d}  new_candidates={len(kept):3d}")
+            print(f"{aggregator['name']:40s} fetched={len(jobs):4d}  new_candidates={len(kept):3d}", flush=True)
 
-    print(f"\nTotal fetched: {all_fetched}  |  Total new candidates after filters+dedup: {len(all_candidates)}")
+    print(f"\nTotal fetched: {all_fetched}  |  Total new candidates after filters+dedup: {len(all_candidates)}", flush=True)
     return all_candidates
+
 
 
 CSV_COLUMNS = ["company", "title", "location", "url", "posted_at"]
 
 
 def write_csv(candidates: list[dict], path: Path = OUTPUT_CSV) -> None:
-    """Writes only CSV_COLUMNS, explicitly — deliberately NOT the whole job
-    dict. `description` (and anything else added to the job schema later)
-    lives in data/seen_jobs.sqlite3's job_details table instead; dumping a
-    multi-KB JD into a CSV cell makes the file unreadable in Excel/Sheets."""
     path.parent.mkdir(parents=True, exist_ok=True)
     file_exists = path.exists()
-    with open(path, "a", newline="") as f:
+    with open(path, "a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore")
         if not file_exists:
             writer.writeheader()
         for c in candidates:
             writer.writerow(c)
+
 
 
 if __name__ == "__main__":

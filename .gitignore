@@ -10,4 +10,6 @@ web/tsconfig.tsbuildinfo
 .idea/*
 data/test_*
 data/
+logs/
+scratch/
 profile.yaml

@@ -103,12 +103,14 @@ def connect(db_path: str = DB_PATH):
     parent = os.path.dirname(db_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=60.0, isolation_level=None)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=60000;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
     conn.executescript(SCHEMA)
     _migrate(conn)
     try:
         yield conn
-        conn.commit()
     finally:
         conn.close()
 
@@ -214,32 +216,70 @@ def set_passed_filters(conn, url: str, passed: bool) -> None:
     )
 
 
-def get_unevaluated_candidates(conn) -> list[dict]:
-    """Jobs that passed the deterministic filters but haven't been scored
-    by the AI evaluation step yet — the input queue for ai_evaluate.py."""
-    cur = conn.execute(
-        "SELECT jd.url, jd.company, jd.title, jd.location, jd.posted_at, jd.description "
-        "FROM job_details jd "
-        "LEFT JOIN ai_evaluations ae ON jd.url = ae.url "
-        "WHERE jd.passed_filters = 1 AND ae.url IS NULL"
-    )
+def get_candidates_to_evaluate(conn, force: bool = False, missing_jds_only: bool = False) -> list[dict]:
+    """Jobs to evaluate. By default, returns newly passing unscored candidates.
+    With force=True, returns all passing jobs. With missing_jds_only=True,
+    returns jobs previously scored when JD was unavailable but now have a full JD."""
+    if force:
+        cur = conn.execute(
+            "SELECT jd.url, jd.company, jd.title, jd.location, jd.posted_at, jd.description "
+            "FROM job_details jd "
+            "WHERE jd.passed_filters = 1"
+        )
+    elif missing_jds_only:
+        cur = conn.execute(
+            "SELECT jd.url, jd.company, jd.title, jd.location, jd.posted_at, jd.description "
+            "FROM job_details jd "
+            "JOIN ai_evaluations ae ON jd.url = ae.url "
+            "WHERE jd.passed_filters = 1 "
+            "AND (ae.genuine_gaps LIKE '%unavailable%JD%' OR ae.risk_factors LIKE '%unavailable%JD%' OR ae.risk_factors LIKE '%no JD%') "
+            "AND length(ifnull(jd.description, '')) > 200"
+        )
+    else:
+        cur = conn.execute(
+            "SELECT jd.url, jd.company, jd.title, jd.location, jd.posted_at, jd.description "
+            "FROM job_details jd "
+            "LEFT JOIN ai_evaluations ae ON jd.url = ae.url "
+            "WHERE jd.passed_filters = 1 AND ae.url IS NULL"
+        )
     keys = ["url", "company", "title", "location", "posted_at", "description"]
     return [dict(zip(keys, row)) for row in cur.fetchall()]
 
 
+def get_unevaluated_candidates(conn) -> list[dict]:
+    """Jobs that passed the deterministic filters but haven't been scored
+    by the AI evaluation step yet — the input queue for ai_evaluate.py."""
+    return get_candidates_to_evaluate(conn, force=False, missing_jds_only=False)
+
+
+def _to_str(val) -> str | None:
+    if val is None:
+        return None
+    if isinstance(val, (list, tuple)):
+        return "\n".join(str(item) for item in val)
+    return str(val)
+
+
 def save_evaluation(conn, url: str, evaluation: dict, model: str) -> None:
+    score = evaluation.get("match_score")
+    if score is not None:
+        try:
+            score = int(score)
+        except (ValueError, TypeError):
+            score = None
+
     conn.execute(
         "INSERT OR REPLACE INTO ai_evaluations "
         "(url, match_score, recommendation, genuine_gaps, transferable_strengths, risk_factors, model) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         (
             url,
-            evaluation.get("match_score"),
-            evaluation.get("recommendation"),
-            evaluation.get("genuine_gaps"),
-            evaluation.get("transferable_strengths"),
-            evaluation.get("risk_factors"),
-            model,
+            score,
+            _to_str(evaluation.get("recommendation")),
+            _to_str(evaluation.get("genuine_gaps")),
+            _to_str(evaluation.get("transferable_strengths")),
+            _to_str(evaluation.get("risk_factors")),
+            str(model),
         ),
     )
 

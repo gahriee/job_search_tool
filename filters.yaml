@@ -2,44 +2,130 @@
 # directly as you refine what "in scope" means for you — no code changes
 # needed. See app/filters.py's module docstring for how they're applied.
 
-# Unambiguous engineering-role title signals. If the title matches one of
-# these, it's kept regardless of exclusion_keywords below — e.g. "Software
-# Engineer, Automated Marketing" shouldn't get dropped just because
-# "marketing" is also in exclusion_keywords. Keep this list short and
-# genuinely unambiguous (don't add anything from title_allow_keywords
-# that's also ambiguous, like bare "engineer" or "platform").
+# Unambiguous junior/entry-level/fresh-grad signals that take top priority.
 priority_title_keywords:
-  - "software engineer"
-  - "software developer"
-  - "developer"
-  - "full stack"
-  - "fullstack"
-  - "full-stack"
+  - "junior"
+  - "jr."
+  - "jr "
+  - "associate"
+  - "entry level"
+  - "entry-level"
+  - "fresh graduate"
+  - "fresh grad"
+  - "graduate developer"
+  - "graduate engineer"
+  - "cadet"
 
-# Title must match at least one of these to be considered at all.
+# Title must match at least one of these general engineering keywords if not explicitly junior.
 title_allow_keywords:
-  - "engineer"        # covers Engineer / Engineering Manager / Software Engineering
+  - "engineer"
   - "engineering"
   - "developer"
   - "development"
   - "programmer"
-  - "architect"
-  - "sre"
-  - "site reliability"
-  - "devops"
   - "full stack"
   - "fullstack"
   - "full-stack"
+  - "frontend"
+  - "front-end"
+  - "front end"
   - "backend"
   - "back-end"
   - "back end"
-  - "platform"
-  - "tech lead"
-  - "technical lead"
+  - "web developer"
+  - "web development"
+  - "web application developer"
+  - "software engineer"
+  - "software developer"
+  - "application developer"
+  - "react"
+  - "next.js"
+  - "javascript"
+  - "typescript"
+  - "node"
+  - "node.js"
+  - "python"
+  - "php"
+  - "laravel"
+  - "software"
 
-# Even if the title matched the allowlist above, drop it if it also
-# matches one of these — engineering-adjacent titles that aren't a fit.
+# Drop titles matching senior/lead/management, non-target languages/stacks, or non-engineering keywords.
 exclusion_keywords:
+  # Seniority dealbreakers (exclude for fresh grad / junior)
+  - "senior"
+  - "sr."
+  - "sr "
+  - "lead"
+  - "principal"
+  - "staff"
+  - "architect"
+  - "manager"
+  - "director"
+  - "head of"
+  - "vp"
+  - "vice president"
+  - "chief"
+  # Non-target language & framework specializations (.NET, C#, Java, Angular, Vue, Mobile, ERP/CRM, etc.)
+  - ".net"
+  - "dotnet"
+  - "c#"
+  - "c++"
+  - "java"
+  - "springboot"
+  - "spring boot"
+  - "j2ee"
+  - "angular"
+  - "vue"
+  - "golang"
+  - "ruby"
+  - "rails"
+  - "rust"
+  - "scala"
+  - "kotlin"
+  - "swift"
+  - "ios"
+  - "android"
+  - "flutter"
+  - "sap"
+  - "abap"
+  - "servicenow"
+  - "salesforce"
+  - "apex"
+  - "rpa"
+  - "uipath"
+  - "cobol"
+  - "mainframe"
+  - "embedded"
+  - "firmware"
+  - "tsys"
+  # Foreign language requirements
+  - "japanese bilingual"
+  - "bilingual"
+  - "mandarin"
+  - "nihongo"
+  # Non-Luzon Hubs in Title
+  - "cebu"
+  - "iloilo"
+  - "bacolod"
+  - "davao"
+  # Specialized non-web infrastructure / data / QA specializations
+  - "devops"
+  - "site reliability"
+  - "sre"
+  - "cloud engineer"
+  - "infrastructure engineer"
+  - "systems administrator"
+  - "sysadmin"
+  - "qa engineer"
+  - "qa tester"
+  - "test automation"
+  - "quality assurance"
+  - "data engineer"
+  - "data scientist"
+  - "data analyst"
+  - "machine learning engineer"
+  - "ml engineer"
+  # Non-software engineering / adjacent roles
   - "accountant"
   - "accounting"
   - "nurse"
@@ -87,20 +173,67 @@ exclusion_keywords:
 
 # EDIT ME FIRST: locations to keep, as regex patterns (case-insensitive)
 # matched against the free-text location string each ATS/aggregator
-# returns. Ships below as Canada/Alberta-only (the original author's
-# search) — replace with your own country/region/cities, or every job
-# will get rejected regardless of how good a fit it is. Deliberately does
-# NOT allow a bare "Remote" with no country qualifier — some postings say
-# "Remote Poland"/"Remote Spain"/"Remote Australia" etc, so an allowlist
-# needs an explicit country/region signal instead.
+# returns. Set below for Philippine job locations — replace with your
+# own country/region/cities, or every job will get rejected regardless
+# of how good a fit it is. "Remote" entries require an explicit PH/Philippines
+# qualifier so we don't accidentally keep "Remote US" or "Remote UK" roles.
+# Locations to keep, matched against the free-text location string.
+# Tailored for Luzon (Metro Manila / NCR / Rizal / Cavite / Laguna / Bulacan / Pampanga / Remote).
 location_allow_patterns:
-  - '\bcanada\b'
-  - '\balberta\b'
-  - ',\s*ab\b'       # "Calgary, AB" / "Edmonton, AB"
-  - '\bedmonton\b'
-  - '\bcalgary\b'
-  - '\bontario\b'
-  - '\bvancouver\b'
+  - '\bmetro\s+manila\b'
+  - '\bncr\b'
+  - '\bmakati\b'
+  - '\bbgc\b'
+  - '\btaguig\b'
+  - '\bquezon\s+city\b'
+  - '\bqc\b'
+  - '\bpasig\b'
+  - '\bmandaluyong\b'
+  - '\bpasay\b'
+  - '\bparañaque\b'
+  - '\bparanaque\b'
+  - '\bmarikina\b'
+  - '\bmanila\b'
+  - '\bmuntinlupa\b'
+  - '\bsan\s+juan\b'
+  # Rizal province
+  - '\bantipolo\b'
+  - '\bcainta\b'
+  - '\btaytay\b'
+  - '\bbinangonan\b'
+  - '\bangono\b'
+  - '\bsan\s+mateo\b'
+  - '\brodriguez\b'
+  - '\bmontalban\b'
+  - '\btanay\b'
+  - '\bmorong\b'
+  - '\brizal\b'
+  - '\bluzon\b'
+  # General Philippines / Remote
+  - '\bphilippines\b'
+  - '\bphilippine\b'
+  - '\bpilipinas\b'
+  - "remote.*philippines"
+  - "philippines.*remote"
+  - '\bremote\b'
+
+# Hard location exclusions: reject Visayas, Mindanao, and specific non-Luzon hubs
+location_exclusion_patterns:
+  - '\bcebu\b'
+  - '\bvisayas\b'
+  - '\bmindanao\b'
+  - '\biloilo\b'
+  - '\bbacolod\b'
+  - '\bdavao\b'
+  - '\bcagayan\s+de\s+oro\b'
+  - '\bcdo\b'
+  - '\bdumaguete\b'
+  - '\btacloban\b'
+  - '\bgeneral\s+santos\b'
+  - '\bgensan\b'
+  - '\bzamboanga\b'
+  - '\bmandaue\b'
+  - '\blapu-lapu\b'
 
 # EDIT ME FIRST (along with stack_core below): JD stack dealbreakers — if
 # the description clearly requires one of these languages/frameworks and
@@ -117,27 +250,53 @@ stack_dealbreakers:
   - '\bjava\b'
   - '\bc#\b'
   - '\.net\b'
+  - '\bdotnet\b'
+  - '\bangular\b'
+  - '\bvue\b'
   - '\bgolang\b'
   - '\bruby\b'
   - '\brails\b'
-  - '\bphp\b'
   - '\bkotlin\b'
   - '\bswift\b'
   - '\bscala\b'
   - '\bc\+\+\b'
+  - '\brust\b'
+  - '\bsap\b'
+  - '\babap\b'
+  - '\bservicenow\b'
+  - '\bsalesforce\b'
+  - '\brpa\b'
+  - '\bcobol\b'
 
 # Your own core stack — if the JD mentions any of these, a stack dealbreaker
 # match above is ignored (the role likely uses both, or the dealbreaker
 # keyword is a false positive).
 stack_core:
-  - '\bpython\b'
-  - '\bfastapi\b'
-  - '\bdjango\b'
-  - '\bflask\b'
+  # Languages
   - '\bjavascript\b'
   - '\btypescript\b'
-  - '\breact\b'
+  - '\bpython\b'
+  - '\bphp\b'
+  - '\bsql\b'
+  # Frontend
+  - '\breact(?:\.?js)?\b'
+  - '\bnext(?:\.?js)?\b'
+  - '\btailwind\b'
+  - '\bjquery\b'
+  # Backend
   - '\bnode(?:\.?js)?\b'
+  - '\bexpress(?:\.?js)?\b'
+  - '\blaravel\b'
+  # Databases
+  - '\bmongodb\b'
+  - '\bmysql\b'
+  - '\bpostgresql\b'
+  - '\bpostgres\b'
+  - '\bfirebase\b'
+  # Cloud / DevOps
+  - '\bdocker\b'
+  - '\baws\b'
+  - '\bgithub\s+actions\b'
 
 # Below this many characters, a JD is treated as a short aggregator teaser
 # snippet rather than a full posting (see app/filters.py's looks_truncated).

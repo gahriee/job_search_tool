@@ -23,6 +23,13 @@ import sys
 from app import dedup
 from app import filters
 
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 
 def main(dry_run: bool = False) -> None:
     with dedup.connect() as conn:

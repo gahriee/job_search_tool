@@ -1,4 +1,4 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 
 // Points at the SAME sqlite file the Python pipeline (dedup.py) writes to
@@ -29,15 +29,16 @@ export type JobRow = {
   status: string;
 };
 
-let db: Database.Database | null = null;
+const globalForDb = globalThis as unknown as {
+  db: DatabaseSync | undefined;
+};
 
-function getDb(): Database.Database {
-  if (db) return db;
-  db = new Database(DB_PATH);
-  // Mirrors dedup.py's SCHEMA for the tables this app touches — if the
-  // Python pipeline hasn't run yet, `npm run dev` still starts cleanly
-  // instead of erroring on a missing table.
-  db.exec(`
+function getDb(): DatabaseSync {
+  if (globalForDb.db) return globalForDb.db;
+  const instance = new DatabaseSync(DB_PATH);
+  instance.exec("PRAGMA journal_mode = WAL;");
+  instance.exec("PRAGMA busy_timeout = 60000;");
+  instance.exec(`
     CREATE TABLE IF NOT EXISTS job_details (
       url TEXT PRIMARY KEY,
       company TEXT,
@@ -65,8 +66,10 @@ function getDb(): Database.Database {
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  return db;
+  globalForDb.db = instance;
+  return globalForDb.db;
 }
+
 
 export function getJobs(): JobRow[] {
   const rows = getDb()

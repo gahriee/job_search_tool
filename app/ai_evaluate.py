@@ -1,33 +1,36 @@
-"""Stage 2: AI evaluation via Claude Haiku.
+"""Stage 2: AI evaluation via Gemini or Claude.
 
 Reads every job that passed the deterministic filters (filters.py) but
 hasn't been scored yet (dedup.get_unevaluated_candidates), sends it to
-Claude Haiku alongside your profile.yaml, and asks for a FUNCTIONAL FIT
-judgment — not a title match. Results are stored in the ai_evaluations
-table (see dedup.py) and written out to data/scored_candidates.csv, best
-match first.
-
-This is the ONLY part of the pipeline that costs money — everything
-upstream (fetch, filter, dedup) is free. That's the whole point of doing
-filtering deterministically first: by the time a job reaches this script,
-it's already passed title/location/stack screening, so the AI-scored
-volume should be small.
+the AI model alongside your profile.yaml, and asks for a FUNCTIONAL FIT
+judgment. Results are stored in the ai_evaluations table (see dedup.py)
+and written out to data/scored_candidates.csv, best match first.
 
 Setup:
-    pip install anthropic
-    export ANTHROPIC_API_KEY=sk-ant-...
+    - For Gemini (Free Tier):
+        Add to .env:
+            GEMINI_API_KEY=AIzaSy...
+            GEMINI_MODEL=gemini-2.5-flash   # or gemini-2.5-flash-lite / gemini-2.0-flash
+    - For Anthropic:
+        Add to .env:
+            ANTHROPIC_API_KEY=sk-ant-...
 
 Usage:
-    python app/ai_evaluate.py              # evaluate everything unscored
-    python app/ai_evaluate.py --limit 20   # cap this run (e.g. to control cost)
-    python app/ai_evaluate.py --dry-run    # show what WOULD be sent, call nothing
+    python -m app.ai_evaluate              # evaluate everything unscored
+    python -m app.ai_evaluate --limit 20   # cap this run
+    python -m app.ai_evaluate --dry-run    # show what WOULD be sent, call nothing
 """
 import argparse
 import csv
+import json
 import os
+import re
+import sqlite3
 import sys
+import time
 from pathlib import Path
 
+import httpx
 import yaml
 from dotenv import load_dotenv
 
@@ -36,20 +39,20 @@ from app import filters
 
 load_dotenv()
 
-MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
 OUTPUT_CSV = Path("data/scored_candidates.csv")
-
 REQUIRED_EVAL_FIELDS = ["match_score", "recommendation", "genuine_gaps", "transferable_strengths", "risk_factors"]
 
-# Field order matters here beyond documentation: Claude tends to emit tool
-# JSON in roughly declaration order, and with max_tokens capped, a run of
-# long free-text fields can eat the budget before later fields get
-# written — which is exactly what caused a real KeyError on 'recommendation'
-# in production (2026-08-11, see evaluate_one's retry logic below for the
-# other half of the fix). Putting the two short/critical fields
-# (match_score, recommendation) FIRST means they're very unlikely to be the
-# ones lost to truncation even if a long-text field still gets cut off.
-EVALUATION_SCHEMA = {
+SYSTEM_PROMPT = """You are evaluating job postings for FUNCTIONAL FIT against a fresh graduate candidate's real \
+experience — not title matching, not keyword matching. The candidate's profile is organized by \
+competency (what they've actually done), not by job title, specifically so you judge whether their \
+demonstrated capabilities transfer to this role's actual responsibilities.
+
+Be honest and specific, not diplomatic. A generic "great candidate!" evaluation is useless — the \
+candidate needs real signal on whether to spend an application on this. If the role is a stretch, \
+say so and say why. If there's a real gap, name it precisely rather than softening it. Cite \
+specific evidence from their profile when claiming a strength transfers."""
+
+EVALUATION_SCHEMA_ANTHROPIC = {
     "name": "submit_evaluation",
     "description": "Submit a structured fit evaluation for this job posting.",
     "input_schema": {
@@ -64,62 +67,39 @@ EVALUATION_SCHEMA = {
             "recommendation": {
                 "type": "string",
                 "enum": ["apply", "consider", "skip"],
-                "description": "apply = strong functional fit, worth the effort. consider = plausible but real gaps/risk. skip = not a genuine fit despite passing keyword filters.",
+                "description": "apply = strong functional fit. consider = plausible but real gaps. skip = not a genuine fit.",
             },
             "genuine_gaps": {
                 "type": "string",
-                "description": "Real, specific gaps between the candidate's experience and this role's requirements. Be honest — don't invent gaps to seem balanced, and don't paper over real ones. Keep to 2-3 sentences.",
+                "description": "Real, specific gaps between candidate's experience and requirements. 2-3 sentences.",
             },
             "transferable_strengths": {
                 "type": "string",
-                "description": "Which of the candidate's competencies/evidence genuinely transfer to this role, and why — cite specifics from their profile, not generic claims. Keep to 2-3 sentences.",
+                "description": "Which competencies genuinely transfer to this role and why. 2-3 sentences.",
             },
             "risk_factors": {
                 "type": "string",
-                "description": "Non-skill risks: seniority mismatch, domain mismatch, likely comp mismatch, stack dealbreakers the deterministic filter might have missed, company-stage risk given the candidate's stated preferences, etc. Keep to 2-3 sentences.",
+                "description": "Seniority mismatch, domain mismatch, or stack risks. 2-3 sentences.",
             },
         },
         "required": REQUIRED_EVAL_FIELDS,
     },
 }
 
-SYSTEM_PROMPT = """You are evaluating job postings for FUNCTIONAL FIT against a candidate's real \
-experience — not title matching, not keyword matching. The candidate's profile is organized by \
-competency (what they've actually done), not by job title, specifically so you judge whether their \
-demonstrated capabilities transfer to this role's actual responsibilities.
-
-Be honest and specific, not diplomatic. A generic "great candidate!" evaluation is useless — the \
-candidate needs real signal on whether to spend an application on this. If the role is a stretch, \
-say so and say why. If there's a real gap, name it precisely rather than softening it. Cite \
-specific evidence from their profile when claiming a strength transfers; don't just assert \
-seniority-level fit in the abstract."""
-
 
 def load_profile(path: str = "profile.yaml") -> dict:
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
-# aggregator_clients.fetch_adzuna now tries to fetch the FULL job posting
-# (see fetch_full_description there) instead of settling for Adzuna's short
-# API snippet — that's the real fix for 2026-08-11's "Adzuna rows scoring
-# low because the description was cut off mid-sentence" problem. This flag
-# is the fallback for the cases that full-JD fetch still can't recover
-# (site blocked scraping, dead redirect, genuinely short posting): tell the
-# model explicitly rather than let a thin description read as "no
-# responsibilities listed" and quietly tank match_score.
 def build_user_prompt(profile: dict, job: dict) -> str:
     raw_description = job.get("description", "")
     description = filters.strip_html(raw_description).strip() or "(no JD text available)"
     partial_note = ""
     if raw_description and filters.looks_truncated(raw_description):
         partial_note = (
-            "\nNOTE: this description looks like a short snippet, not the full posting — it may "
-            "have been cut off mid-sentence. Do NOT lower match_score or invent genuine_gaps just "
-            "because a responsibility/requirement isn't mentioned here; judge fit on title, "
-            "company, location, and whatever specifics ARE present. If the snippet is too thin to "
-            "say anything meaningful about stack or seniority, say so in genuine_gaps rather than "
-            "guessing.\n"
+            "\nNOTE: this description looks like a short snippet, not the full posting. "
+            "Judge fit on title, company, location, and whatever specifics ARE present.\n"
         )
     return f"""CANDIDATE PROFILE:
 {yaml.dump(profile, sort_keys=False, allow_unicode=True)}
@@ -137,62 +117,189 @@ Description:
 
 ---
 
-Call submit_evaluation with your structured assessment."""
+Submit your structured assessment with match_score (0-100), recommendation ('apply'|'consider'|'skip'), genuine_gaps, transferable_strengths, and risk_factors."""
 
 
-def _extract_tool_input(resp) -> dict | None:
+def evaluate_with_gemini(api_key: str, model_name: str, user_content: str, max_retries: int = 4) -> dict:
+    models_to_try = [model_name]
+    for fallback in ["gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"]:
+        if fallback not in models_to_try:
+            models_to_try.append(fallback)
+
+    last_err = None
+    for current_model in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{current_model}:generateContent?key={api_key}"
+        payload = {
+            "system_instruction": {
+                "parts": [{"text": SYSTEM_PROMPT}]
+            },
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [{"text": user_content}]
+                }
+            ],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "responseSchema": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "match_score": {"type": "INTEGER", "description": "Overall functional fit score, 0-100."},
+                        "recommendation": {"type": "STRING", "enum": ["apply", "consider", "skip"]},
+                        "genuine_gaps": {"type": "STRING", "description": "Real, specific gaps. 2-3 sentences."},
+                        "transferable_strengths": {"type": "STRING", "description": "Specific strengths transferring to role. 2-3 sentences."},
+                        "risk_factors": {"type": "STRING", "description": "Seniority, domain, or mismatch risks. 2-3 sentences."}
+                    },
+                    "required": REQUIRED_EVAL_FIELDS
+                }
+            }
+        }
+
+        for attempt in range(max_retries):
+            try:
+                resp = httpx.post(url, json=payload, timeout=60.0)
+                if resp.status_code in (429, 503, 500):
+                    time.sleep(3.0 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                candidates = data.get("candidates", [])
+                if not candidates:
+                    prompt_feedback = data.get("promptFeedback", {})
+                    raise RuntimeError(f"No candidates returned (promptFeedback: {prompt_feedback})")
+
+                first_candidate = candidates[0]
+                content = first_candidate.get("content", {})
+                parts = content.get("parts", [])
+                if not parts or not parts[0].get("text"):
+                    finish_reason = first_candidate.get("finishReason", "UNKNOWN")
+                    raise RuntimeError(f"Candidate content empty (finishReason: {finish_reason})")
+
+                part_text = parts[0]["text"]
+                result = json.loads(part_text)
+
+                for field in REQUIRED_EVAL_FIELDS:
+                    if field not in result:
+                        raise KeyError(f"Gemini response missing field: {field}")
+
+                return result
+            except Exception as e:
+                last_err = e
+                time.sleep(2.0 * (attempt + 1))
+
+    raise RuntimeError(f"Gemini evaluation failed across models {models_to_try}: {last_err}")
+
+
+
+def evaluate_with_groq(api_key: str, model_name: str, user_content: str, max_retries: int = 3) -> dict:
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "model": model_name,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT + "\nYou must return valid JSON."},
+            {"role": "user", "content": user_content}
+        ],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.2,
+    }
+
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            resp = httpx.post(url, json=payload, headers=headers, timeout=45.0)
+            if resp.status_code in (429, 503):
+                time.sleep(2.0 * (attempt + 1))
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            raw_text = data["choices"][0]["message"]["content"]
+            result = json.loads(raw_text)
+            for field in REQUIRED_EVAL_FIELDS:
+                if field not in result:
+                    raise KeyError(f"Groq response missing field: {field}")
+            return result
+        except Exception as e:
+            last_err = e
+            time.sleep(1.5 * (attempt + 1))
+
+    raise RuntimeError(f"Groq evaluation failed ({model_name}): {last_err}")
+
+
+def evaluate_with_openrouter(api_key: str, model_name: str, user_content: str, max_retries: int = 3) -> dict:
+    url = "https://openrouter.ai/api/v1/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://github.com/gahriee/job_search_tool",
+        "X-Title": "Job Search Tool"
+    }
+
+    models_to_try = [model_name]
+    for fallback in ["google/gemma-4-31b-it:free", "cohere/north-mini-code:free", "liquid/lfm-2.5-2.6b:free", "openrouter/auto"]:
+        if fallback not in models_to_try:
+            models_to_try.append(fallback)
+
+    last_err = None
+    for current_model in models_to_try:
+        payload = {
+            "model": current_model,
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT + "\nRespond with valid JSON object only. Do not include introductory text."},
+                {"role": "user", "content": user_content}
+            ],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+        }
+
+        for attempt in range(max_retries):
+            try:
+                resp = httpx.post(url, json=payload, headers=headers, timeout=45.0)
+                if resp.status_code in (429, 503, 500):
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                raw_text = data["choices"][0]["message"]["content"].strip()
+                # Clean markdown backticks if returned
+                if raw_text.startswith("```"):
+                    raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+                    raw_text = re.sub(r"\s*```$", "", raw_text)
+
+                result = json.loads(raw_text)
+                for field in REQUIRED_EVAL_FIELDS:
+                    if field not in result:
+                        raise KeyError(f"OpenRouter response missing field: {field}")
+                return result
+            except Exception as e:
+                last_err = e
+                time.sleep(1.5 * (attempt + 1))
+
+    raise RuntimeError(f"OpenRouter evaluation failed across models {models_to_try}: {last_err}")
+
+
+def evaluate_with_anthropic(client, model_name: str, user_content: str) -> dict:
+    resp = client.messages.create(
+        model=model_name,
+        max_tokens=1536,
+        system=SYSTEM_PROMPT,
+        tools=[EVALUATION_SCHEMA_ANTHROPIC],
+        tool_choice={"type": "tool", "name": "submit_evaluation"},
+        messages=[{"role": "user", "content": user_content}],
+    )
     for block in resp.content:
         if block.type == "tool_use" and block.name == "submit_evaluation":
             return block.input
-    return None
-
-
-def _missing_fields(evaluation: dict) -> list[str]:
-    return [f for f in REQUIRED_EVAL_FIELDS if f not in evaluation]
-
-
-def evaluate_one(client, profile: dict, job: dict, max_retries: int = 1) -> dict:
-    """Calls the model and validates the tool response has every required
-    field. A forced tool_choice on a smaller model can still emit a
-    truncated/incomplete JSON object (this happened in production on
-    2026-08-11 — see EVALUATION_SCHEMA's comment) if max_tokens is hit
-    mid-generation; retry once with a bump to max_tokens before giving up,
-    rather than crashing the whole run on one bad response."""
-    user_content = build_user_prompt(profile, job)
-    max_tokens = 1536
-
-    for attempt in range(max_retries + 1):
-        resp = client.messages.create(
-            model=MODEL,
-            max_tokens=max_tokens,
-            system=SYSTEM_PROMPT,
-            tools=[EVALUATION_SCHEMA],
-            tool_choice={"type": "tool", "name": "submit_evaluation"},
-            messages=[{"role": "user", "content": user_content}],
-        )
-        evaluation = _extract_tool_input(resp)
-        if evaluation is None:
-            stop_reason = getattr(resp, "stop_reason", "unknown")
-            if attempt < max_retries:
-                max_tokens += 512  # give the retry more room in case it was truncation
-                continue
-            raise RuntimeError(f"Model didn't call submit_evaluation for {job['url']} "
-                                f"(stop_reason={stop_reason})")
-
-        missing = _missing_fields(evaluation)
-        if not missing:
-            return evaluation
-        if attempt < max_retries:
-            max_tokens += 512
-            continue
-        raise RuntimeError(f"Model's response for {job['url']} is missing required field(s) "
-                            f"{missing} after {max_retries + 1} attempt(s): {evaluation}")
+    raise RuntimeError("Anthropic model did not return structured evaluation tool output.")
 
 
 def write_csv(conn, path: Path = OUTPUT_CSV) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = list(dedup.iter_scored_candidates(conn))
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=[
             "match_score", "recommendation", "company", "title", "location",
             "transferable_strengths", "genuine_gaps", "risk_factors", "url", "posted_at",
@@ -207,16 +314,61 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None, help="Max number of jobs to evaluate this run")
     parser.add_argument("--dry-run", action="store_true", help="Show what would be evaluated, call no API")
+    parser.add_argument("--provider", choices=["gemini", "groq", "openrouter", "anthropic"], default=None, help="Force specific AI provider")
+    parser.add_argument("--model", type=str, default=None, help="Override model name")
+    parser.add_argument("--force", action="store_true", help="Re-evaluate all candidates, including already scored ones")
+    parser.add_argument("--re-eval-missing-jds", action="store_true", help="Re-evaluate jobs that were previously scored when JD was missing/unavailable")
     args = parser.parse_args()
+
+    # Determine provider
+    groq_key = os.environ.get("GROQ_API_KEY")
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY")
+    gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
+
+    provider = (args.provider or os.environ.get("AI_PROVIDER") or "").lower()
+    if not provider:
+        if openrouter_key:
+            provider = "openrouter"
+        elif groq_key:
+            provider = "groq"
+        elif gemini_key:
+            provider = "gemini"
+        elif anthropic_key and not anthropic_key.startswith("sk-ant-..."):
+            provider = "anthropic"
+        else:
+            provider = "openrouter"
+
+    if provider == "groq":
+        model_name = args.model or os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+        if not groq_key and not args.dry_run:
+            sys.exit("GROQ_API_KEY not set in .env. Get a free key at https://console.groq.com/keys")
+    elif provider == "openrouter":
+        model_name = args.model or os.environ.get("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+        if not openrouter_key and not args.dry_run:
+            sys.exit("OPENROUTER_API_KEY not set in .env. Get a free key at https://openrouter.ai/keys")
+    elif provider == "gemini":
+        model_name = args.model or os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+        if not gemini_key and not args.dry_run:
+            sys.exit(
+                "GEMINI_API_KEY not set in .env.\n"
+                "Get a free API key at https://aistudio.google.com/ and add to .env:\n"
+                "GEMINI_API_KEY=your_key_here\n"
+                "GEMINI_MODEL=gemini-2.5-flash"
+            )
+    else:
+        model_name = args.model or os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
+        if not anthropic_key and not args.dry_run:
+            sys.exit("ANTHROPIC_API_KEY env var not set in .env.")
 
     profile = load_profile()
 
     with dedup.connect() as conn:
-        queue = dedup.get_unevaluated_candidates(conn)
+        queue = dedup.get_candidates_to_evaluate(conn, force=args.force, missing_jds_only=args.re_eval_missing_jds)
         if args.limit:
             queue = queue[: args.limit]
 
-        print(f"{len(queue)} candidate(s) queued for AI evaluation.")
+        print(f"{len(queue)} candidate(s) queued for AI evaluation using {provider.upper()} ({model_name}).", flush=True)
         if not queue:
             sys.exit(0)
 
@@ -225,26 +377,40 @@ if __name__ == "__main__":
                 print(f"WOULD EVALUATE | {job['company']:20s} | {job['title']}")
             sys.exit(0)
 
-        try:
+        anthropic_client = None
+        if provider == "anthropic":
             import anthropic
-        except ImportError:
-            sys.exit("Missing dependency: pip install anthropic")
-
-        api_key = os.environ.get("ANTHROPIC_API_KEY")
-        if not api_key:
-            sys.exit("ANTHROPIC_API_KEY env var not set.")
-        client = anthropic.Anthropic(api_key=api_key)
+            anthropic_client = anthropic.Anthropic(api_key=anthropic_key)
 
         for i, job in enumerate(queue, 1):
+            user_content = build_user_prompt(profile, job)
             try:
-                evaluation = evaluate_one(client, profile, job)
+                if provider == "groq":
+                    evaluation = evaluate_with_groq(groq_key, model_name, user_content)
+                    time.sleep(1.0)
+                elif provider == "openrouter":
+                    evaluation = evaluate_with_openrouter(openrouter_key, model_name, user_content)
+                    time.sleep(2.0)
+                elif provider == "gemini":
+                    evaluation = evaluate_with_gemini(gemini_key, model_name, user_content)
+                    time.sleep(4.5)  # Stay strictly under Gemini free tier 15 RPM limit
+                else:
+                    evaluation = evaluate_with_anthropic(anthropic_client, model_name, user_content)
             except Exception as e:
-                print(f"[WARN] {job['company']} — {job['title']}: evaluation failed — {e}", file=sys.stderr)
+                print(f"[WARN] {job['company']} — {job['title']}: evaluation failed — {e}", file=sys.stderr, flush=True)
                 continue
-            dedup.save_evaluation(conn, job["url"], evaluation, MODEL)
-            conn.commit()  # commit per-job so a crash mid-run doesn't lose completed evaluations
+
+            for attempt in range(5):
+                try:
+                    dedup.save_evaluation(conn, job["url"], evaluation, model_name)
+                    break
+                except sqlite3.OperationalError as db_err:
+                    if "locked" in str(db_err).lower() and attempt < 4:
+                        time.sleep(1.0 * (attempt + 1))
+                        continue
+                    raise
             print(f"[{i}/{len(queue)}] {evaluation['match_score']:3d} {evaluation['recommendation']:9s} | "
-                  f"{job['company']:20s} | {job['title']}")
+                  f"{job['company']:20s} | {job['title']}", flush=True)
 
         total = write_csv(conn)
-        print(f"\nWrote {total} scored candidates to {OUTPUT_CSV} (sorted by match_score desc).")
+        print(f"\nWrote {total} scored candidates to {OUTPUT_CSV} (sorted by match_score desc).", flush=True)

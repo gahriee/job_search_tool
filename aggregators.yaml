@@ -1,55 +1,181 @@
-# Broad-coverage job aggregators (as opposed to companies.yaml, which is
-# one board per company). These search across many employers at once using
-# keyword + location, so they catch companies you haven't identified yet —
-# at the cost of more noise, which is exactly what filters.py exists for.
+# Job aggregators for the Philippines job search pipeline.
+# Tailored for Fresh Graduate / Junior / Associate level positions.
 #
-# type: one of "adzuna" | "remotive"
-# params: passed straight through to that aggregator's search API, EXCEPT
-#   max_pages (adzuna only) — a pipeline-level control consumed by
-#   fetch_adzuna() before building the request, not sent to Adzuna itself.
-#
-# EDIT ME: every Adzuna entry's `where` below is Alberta/Canada (the
-# original author's search) and `what` targets their keywords/stack.
-# Replace both with your own location and role keywords — and make sure
-# they match filters.yaml's location_allow_patterns/stack_core, or a real
-# result will still get filtered out downstream.
+# Platforms:
+#   - LinkedIn PH (Fast HTTP Guest Search API)
+#   - JobStreet PH (Playwright headless scraper)
+#   - Indeed PH (Playwright headless scraper)
 
 aggregators:
-  - name: Adzuna (Canada, software engineer)
-    type: adzuna
-    params:
-      what: "software engineer"
-      where: "Alberta"
-      results_per_page: 50
-      max_pages: 5   # up to 250 results; stops early if a page comes back short
-    notes: >
-      Requires free app_id/app_key from https://developer.adzuna.com (instant
-      signup, no approval wait per their docs — exact rate limit wasn't
-      confirmed in research, check your account dashboard after signup).
-      Set ADZUNA_APP_ID / ADZUNA_APP_KEY as environment variables.
 
-  - name: Adzuna (Canada, remote backend/fullstack)
-    type: adzuna
-    params:
-      what: "backend engineer OR full stack"
-      where: "Canada"
-      results_per_page: 50
-      max_pages: 5
+  # ─── LinkedIn Philippines (Junior / Fresh Grad Focus) ─────────────────────
+  # Fast HTTP Guest API — no login or browser required.
 
-  - name: Adzuna (Canada, remote senior software engineer)
-    type: adzuna
+  - name: LinkedIn PH (Junior Software Engineer)
+    type: linkedin
     params:
-      what: "software engineer"
-      where: "Canada"
-      results_per_page: 50
+      keywords: "Junior Software Engineer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (Associate Software Engineer)
+    type: linkedin
+    params:
+      keywords: "Associate Software Engineer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (Junior Developer)
+    type: linkedin
+    params:
+      keywords: "Junior Developer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (Junior Full Stack Developer)
+    type: linkedin
+    params:
+      keywords: "Junior Full Stack Developer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (Junior React / Frontend Developer)
+    type: linkedin
+    params:
+      keywords: "Junior React Developer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (Junior Backend / Node / Laravel Developer)
+    type: linkedin
+    params:
+      keywords: "Junior Node.js Developer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (Entry Level Developer)
+    type: linkedin
+    params:
+      keywords: "Entry Level Developer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (Fresh Graduate Developer)
+    type: linkedin
+    params:
+      keywords: "Fresh Graduate Software Engineer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  # ─── JobStreet Philippines (Junior / Fresh Grad Focus) ───────────────────
+  # Uses Playwright to bypass Cloudflare bot checks and extract rich listings.
+
+  - name: JobStreet PH (Junior Software Engineer)
+    type: jobstreet
+    params:
+      what: "junior software engineer"
+      where: "Philippines"
       max_pages: 1
 
-  - name: Remotive (software-dev category)
-    type: remotive
+  - name: JobStreet PH (Associate Software Engineer)
+    type: jobstreet
     params:
-      category: "software-dev"
-    notes: >
-      No auth needed. Remote-only listings (won't catch Alberta on-site
-      roles). Remotive asks for max 4 requests/day and max 2/minute — keep
-      this to one call per pipeline run. Listings are delayed 24h from
-      posting per their terms.
+      what: "associate software engineer"
+      where: "Philippines"
+      max_pages: 1
+
+  - name: JobStreet PH (Junior Developer)
+    type: jobstreet
+    params:
+      what: "junior developer"
+      where: "Philippines"
+      max_pages: 1
+
+  - name: JobStreet PH (Junior Full Stack Developer)
+    type: jobstreet
+    params:
+      what: "junior full stack developer"
+      where: "Philippines"
+      max_pages: 1
+
+  - name: JobStreet PH (Junior React Developer)
+    type: jobstreet
+    params:
+      what: "junior react developer"
+      where: "Philippines"
+      max_pages: 1
+
+  - name: JobStreet PH (Junior Web Developer)
+    type: jobstreet
+    params:
+      what: "junior web developer"
+      where: "Philippines"
+      max_pages: 1
+
+  - name: JobStreet PH (Fresh Graduate Developer)
+    type: jobstreet
+    params:
+      what: "fresh graduate developer"
+      where: "Philippines"
+      max_pages: 1
+
+  # ─── Indeed Philippines (Junior / Fresh Grad Focus) ───────────────────────
+  # Uses Playwright to scrape live search cards sorted by date.
+
+  - name: Indeed PH (Junior Software Engineer)
+    type: indeed
+    params:
+      query: "junior software engineer"
+      location: "Philippines"
+      sort: "date"
+
+  - name: Indeed PH (Associate Software Engineer)
+    type: indeed
+    params:
+      query: "associate software engineer"
+      location: "Philippines"
+      sort: "date"
+
+  - name: Indeed PH (Junior Full Stack Developer)
+    type: indeed
+    params:
+      query: "junior full stack developer"
+      location: "Philippines"
+      sort: "date"
+
+  - name: Indeed PH (Junior Web / React Developer)
+    type: indeed
+    params:
+      query: "junior web developer"
+      location: "Philippines"
+      sort: "date"
+
+  - name: Indeed PH (Junior Frontend Developer)
+    type: indeed
+    params:
+      query: "junior frontend developer"
+      location: "Philippines"
+      sort: "date"
+
+  - name: Indeed PH (Junior Backend Developer)
+    type: indeed
+    params:
+      query: "junior backend developer"
+      location: "Philippines"
+      sort: "date"
+
+  - name: Indeed PH (Entry Level / Fresh Grad Developer)
+    type: indeed
+    params:
+      query: "entry level developer"
+      location: "Philippines"
+      sort: "date"
+

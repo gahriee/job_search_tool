@@ -33,27 +33,41 @@ PRIORITY_TITLE_KEYWORDS = _config["priority_title_keywords"]
 TITLE_ALLOW_KEYWORDS = _config["title_allow_keywords"]
 EXCLUSION_KEYWORDS = _config["exclusion_keywords"]
 LOCATION_ALLOW_PATTERNS = _config["location_allow_patterns"]
+LOCATION_EXCLUSION_PATTERNS = _config.get("location_exclusion_patterns", [])
 STACK_DEALBREAKERS = _config["stack_dealbreakers"]
 STACK_CORE = _config["stack_core"]
 TRUNCATED_DESCRIPTION_MIN_CHARS = _config["truncated_description_min_chars"]
 
 def _compile_keyword_alternation(keywords: list[str], config_key: str) -> re.Pattern:
-    # An empty keyword list joins to "" and compiles to "()", which matches
-    # the empty string at every position — .search() would then match ANY
-    # title, silently turning an allowlist into "allow everything" and an
-    # exclusion list into "exclude everything". Fail loudly instead.
     if not keywords:
         raise ValueError(
             f"filters.yaml's '{config_key}' is empty — this would silently "
             "match every title instead of none. Add at least one keyword."
         )
-    return re.compile("(" + "|".join(re.escape(k) for k in keywords) + ")", re.IGNORECASE)
+    patterns = []
+    for k in keywords:
+        k = k.strip()
+        if not k:
+            continue
+        # If the string contains regex metacharacters, treat as regex pattern
+        if "\\" in k or "(" in k or "[" in k or "^" in k or "$" in k:
+            patterns.append(k)
+        elif k.lower() == "c#":
+            patterns.append(r"(?:\bc#|\bc\s*#)")
+        elif k.lower() in ("c++", "cpp"):
+            patterns.append(r"(?:\bc\+\+|\bc\s*\+\+|\bcpp\b)")
+        elif k.startswith("."):
+            patterns.append(re.escape(k) + r"\b")
+        else:
+            patterns.append(r"\b" + re.escape(k) + r"\b")
+    return re.compile("(" + "|".join(patterns) + ")", re.IGNORECASE)
 
 
 _priority_re = _compile_keyword_alternation(PRIORITY_TITLE_KEYWORDS, "priority_title_keywords")
 _title_allow_re = _compile_keyword_alternation(TITLE_ALLOW_KEYWORDS, "title_allow_keywords")
 _exclusion_re = _compile_keyword_alternation(EXCLUSION_KEYWORDS, "exclusion_keywords")
 _location_res = [re.compile(p, re.IGNORECASE) for p in LOCATION_ALLOW_PATTERNS]
+_location_exclusion_res = [re.compile(p, re.IGNORECASE) for p in LOCATION_EXCLUSION_PATTERNS]
 _dealbreaker_res = [re.compile(p, re.IGNORECASE) for p in STACK_DEALBREAKERS]
 _core_res = [re.compile(p, re.IGNORECASE) for p in STACK_CORE]
 
@@ -87,20 +101,24 @@ def looks_truncated(description: str) -> bool:
 
 def title_is_relevant(title: str) -> bool:
     title = title or ""
-    if _priority_re.search(title):
-        # Unambiguous engineering title — e.g. "Software Engineer, Automated
-        # Marketing" — skip the exclusion list entirely so a word like
-        # "marketing" elsewhere in the title can't veto it.
-        return True
-    if not _title_allow_re.search(title):
-        return False
+    # Explicit exclusions (Senior, Lead, Staff, Principal, Architect, Manager, etc.) always veto
     if _exclusion_re.search(title):
+        return False
+    # Junior / Associate / Entry-level / Intern / Fresh-grad priority match
+    if _priority_re.search(title):
+        return True
+    # General engineering title match (mid / unspecified level)
+    if not _title_allow_re.search(title):
         return False
     return True
 
 
+
 def location_is_allowed(location: str) -> bool:
     loc = location or ""
+    # Hard location exclusions (e.g. Cebu, Visayas, Mindanao) always veto
+    if any(p.search(loc) for p in _location_exclusion_res):
+        return False
     return any(p.search(loc) for p in _location_res)
 
 
