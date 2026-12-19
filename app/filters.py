@@ -34,6 +34,7 @@ TITLE_ALLOW_KEYWORDS = _config["title_allow_keywords"]
 EXCLUSION_KEYWORDS = _config["exclusion_keywords"]
 LOCATION_ALLOW_PATTERNS = _config["location_allow_patterns"]
 LOCATION_EXCLUSION_PATTERNS = _config.get("location_exclusion_patterns", [])
+WORKPLACE_EXCLUSION_PATTERNS = _config.get("workplace_exclusion_patterns", [])
 STACK_DEALBREAKERS = _config["stack_dealbreakers"]
 STACK_CORE = _config["stack_core"]
 TRUNCATED_DESCRIPTION_MIN_CHARS = _config["truncated_description_min_chars"]
@@ -68,6 +69,7 @@ _title_allow_re = _compile_keyword_alternation(TITLE_ALLOW_KEYWORDS, "title_allo
 _exclusion_re = _compile_keyword_alternation(EXCLUSION_KEYWORDS, "exclusion_keywords")
 _location_res = [re.compile(p, re.IGNORECASE) for p in LOCATION_ALLOW_PATTERNS]
 _location_exclusion_res = [re.compile(p, re.IGNORECASE) for p in LOCATION_EXCLUSION_PATTERNS]
+_workplace_exclusion_res = [re.compile(p, re.IGNORECASE) for p in WORKPLACE_EXCLUSION_PATTERNS]
 _dealbreaker_res = [re.compile(p, re.IGNORECASE) for p in STACK_DEALBREAKERS]
 _core_res = [re.compile(p, re.IGNORECASE) for p in STACK_CORE]
 
@@ -122,6 +124,15 @@ def location_is_allowed(location: str) -> bool:
     return any(p.search(loc) for p in _location_res)
 
 
+def workplace_is_disqualified(location: str, description: str = "") -> bool:
+    """True if the job explicitly requires full-time onsite (4-5 days or 100% onsite)
+    or forbids remote/WFH when remote/hybrid (max 2-3 days onsite) is desired."""
+    if not _workplace_exclusion_res:
+        return False
+    combined = f"{location}\n{strip_html(description)}"
+    return any(p.search(combined) for p in _workplace_exclusion_res)
+
+
 def jd_stack_mismatch(description: str) -> bool:
     """True if the JD looks like a dealbreaker-language role with no
     mention of your own core stack. Only meaningful when `description` is
@@ -141,6 +152,8 @@ def passes_filters(job: dict) -> bool:
     if not title_is_relevant(job.get("title", "")):
         return False
     if not location_is_allowed(job.get("location", "")):
+        return False
+    if workplace_is_disqualified(job.get("location", ""), job.get("description", "")):
         return False
     if jd_stack_mismatch(job.get("description", "")):
         return False

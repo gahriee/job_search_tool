@@ -53,64 +53,86 @@ def _html_page_to_text(html_content: str) -> str:
     return "\n".join(collapsed).strip()
 
 
-def fetch_via_browser(url: str, timeout_ms: int = 20000) -> str | None:
+def fetch_via_browser(url: str, timeout_ms: int = 20000, browser=None, page=None) -> str | None:
     """Headless browser rendering for single pages / full JD text."""
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        return None
-
     headers = {"Accept-Language": "en-US,en;q=0.9"}
     if "indeed.com" in url:
         headers["Referer"] = "https://ph.indeed.com/jobs?q=software+developer&l=Philippines"
     elif "jobstreet.com" in url:
         headers["Referer"] = "https://ph.jobstreet.com/jobs"
 
-    try:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            try:
-                page = browser.new_page(
-                    user_agent=USER_AGENT,
-                    extra_http_headers=headers
-                )
-                page.goto(url, timeout=timeout_ms, wait_until="domcontentloaded")
-                page.wait_for_timeout(1500)
+    selectors = [
+        '[data-automation="jobAdDetails"]',
+        '[data-automation="jobDescription"]',
+        '#jobDescriptionText',
+        '.jobsearch-JobComponent-description',
+        '#jobsearch-ViewjobPaneWrapper',
+        '[data-automation="mobileTemplate"]',
+        'div[data-automation="job-details-page"]',
+        'main',
+        'article',
+        'body',
+    ]
 
-                selectors = [
-                    '#jobDescriptionText',
-                    '.jobsearch-JobComponent-description',
-                    '#jobsearch-ViewjobPaneWrapper',
-                    '[data-automation="jobAdDetails"]',
-                    '[data-automation="jobDescription"]',
-                    '[data-automation="mobileTemplate"]',
-                    'div[data-automation="job-details-page"]',
-                    'main',
-                    'article',
-                    'body'
-                ]
-                body_text = ""
-                for sel in selectors:
-                    el = page.locator(sel).first
-                    if el.count() > 0:
-                        t = el.inner_text().strip()
-                        if len(t) > 100:
-                            body_text = t
-                            break
-                if not body_text:
-                    body_text = page.inner_text("body")
+    def _extract_from_page(p) -> str | None:
+        p.goto(url, timeout=timeout_ms, wait_until="domcontentloaded")
+        p.wait_for_timeout(1000)
+
+        body_text = ""
+        for sel in selectors:
+            el = p.locator(sel).first
+            if el.count() > 0:
+                t = el.inner_text().strip()
+                if len(t) > 100:
+                    body_text = t
+                    break
+        if not body_text:
+            body_text = p.inner_text("body")
+        return _collapse_whitespace(body_text) or None
+
+    if page is not None:
+        try:
+            return _extract_from_page(page)
+        except Exception:
+            return None
+
+    if browser is not None:
+        try:
+            p = browser.new_page(
+                user_agent=USER_AGENT,
+                extra_http_headers=headers,
+            )
+            try:
+                return _extract_from_page(p)
             finally:
-                browser.close()
-    except Exception:
+                p.close()
+        except Exception:
+            return None
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
         return None
 
-    return _collapse_whitespace(body_text) or None
+    try:
+        with sync_playwright() as p_sync:
+            b = p_sync.chromium.launch(headless=True)
+            try:
+                p_page = b.new_page(
+                    user_agent=USER_AGENT,
+                    extra_http_headers=headers,
+                )
+                return _extract_from_page(p_page)
+            finally:
+                b.close()
+    except Exception:
+        return None
 
 
 _LINKEDIN_JOB_ID_RE = re.compile(r"linkedin\.com/jobs/view/(?:[a-zA-Z0-9-]+-)?(\d+)")
 
 
-def fetch_full_description(redirect_url: str) -> dict:
+def fetch_full_description(redirect_url: str, browser=None, page=None) -> dict:
     empty = {"description": None, "ats": None, "slug": None}
     if not redirect_url:
         return empty
@@ -135,9 +157,25 @@ def fetch_full_description(redirect_url: str) -> dict:
         except Exception:
             pass
 
+    # Fast path for OnlineJobs.ph: extract the <p id="job-description">
+    if "onlinejobs.ph" in redirect_url:
+        try:
+            resp = httpx.get(
+                redirect_url,
+                headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+                timeout=FULL_JD_TIMEOUT,
+                follow_redirects=True,
+            )
+            if resp.status_code == 200:
+                desc_m = re.search(r'<p[^>]*class="[^"]*job-description[^"]*"[^>]*>([\s\S]*?)</p>', resp.text)
+                if desc_m:
+                    return {"description": _html_page_to_text(desc_m.group(1)), "ats": None, "slug": None}
+        except Exception:
+            pass
+
     # Fast path for JobStreet & Indeed: use headless browser to bypass Cloudflare/bot checks and get rich JD
     if "jobstreet.com" in redirect_url or "indeed.com" in redirect_url:
-        browser_text = fetch_via_browser(redirect_url)
+        browser_text = fetch_via_browser(redirect_url, browser=browser, page=page)
         return {"description": browser_text, "ats": None, "slug": None}
 
     resp = None
@@ -197,7 +235,7 @@ def fetch_full_description(redirect_url: str) -> dict:
         if text:
             return {"description": text, "ats": None, "slug": None}
 
-    browser_text = fetch_via_browser(redirect_url)
+    browser_text = fetch_via_browser(redirect_url, browser=browser, page=page)
     return {"description": browser_text, "ats": None, "slug": None}
 
 
@@ -227,70 +265,79 @@ def fetch_jobstreet(params: dict) -> list[dict]:
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            page = browser.new_page(user_agent=USER_AGENT)
-            for page_num in range(1, max_pages + 1):
-                query_params = {"keywords": what, "where": where}
-                if page_num > 1:
-                    query_params["page"] = page_num
-                url = f"https://ph.jobstreet.com/jobs?{urllib.parse.urlencode(query_params)}"
-                try:
-                    page.goto(url, wait_until="domcontentloaded", timeout=20000)
-                    page.wait_for_timeout(2500)
-                except Exception as exc:
-                    print(f"[WARN] JobStreet PH page {page_num} navigation error: {exc}", flush=True)
-                    break
+            try:
+                page = browser.new_page(user_agent=USER_AGENT)
+                details_page = browser.new_page(
+                    user_agent=USER_AGENT,
+                    extra_http_headers={"Referer": "https://ph.jobstreet.com/jobs"},
+                )
+                for page_num in range(1, max_pages + 1):
+                    query_params = {"keywords": what, "where": where}
+                    if page_num > 1:
+                        query_params["page"] = page_num
+                    url = f"https://ph.jobstreet.com/jobs?{urllib.parse.urlencode(query_params)}"
+                    try:
+                        page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                        page.wait_for_timeout(2500)
+                    except Exception as exc:
+                        print(f"[WARN] JobStreet PH page {page_num} navigation error: {exc}", flush=True)
+                        break
 
-                articles = page.locator("article").all()
-                if not articles:
-                    break
+                    articles = page.locator("article").all()
+                    if not articles:
+                        break
 
-                for art in articles:
-                    t_el = art.locator('h3, [data-automation="jobTitle"]').first
-                    title = (t_el.text_content() or "").strip() if t_el.count() > 0 else ""
-                    if not title:
-                        continue
+                    for art in articles:
+                        t_el = art.locator('h3, [data-automation="jobTitle"]').first
+                        title = (t_el.text_content() or "").strip() if t_el.count() > 0 else ""
+                        if not title:
+                            continue
 
-                    href = ""
-                    for sel in ['a[data-automation="jobTitle"]', 'a[data-automation="job-card-title"]', 'a[href*="/job/"]', 'h3 a', 'a']:
-                        l_el = art.locator(sel).first
-                        if l_el.count() > 0:
-                            h = l_el.get_attribute("href")
-                            if h and "/job/" in h:
-                                href = h
-                                break
+                        href = ""
+                        for sel in ['a[data-automation="jobTitle"]', 'a[data-automation="job-card-title"]', 'a[href*="/job/"]', 'h3 a', 'a']:
+                            l_el = art.locator(sel).first
+                            if l_el.count() > 0:
+                                h = l_el.get_attribute("href")
+                                if h and "/job/" in h:
+                                    href = h
+                                    break
 
-                    if href and not href.startswith("http"):
-                        href = f"https://ph.jobstreet.com{href}"
+                        if href and not href.startswith("http"):
+                            href = f"https://ph.jobstreet.com{href}"
 
-                    comp_el = art.locator('[data-automation="jobCompany"], a[data-automation="jobCompany"]').first
-                    company = (comp_el.text_content() or "").strip() if comp_el.count() > 0 else "Unknown"
+                        comp_el = art.locator('[data-automation="jobCompany"], a[data-automation="jobCompany"]').first
+                        company = (comp_el.text_content() or "").strip() if comp_el.count() > 0 else "Unknown"
 
-                    loc_el = art.locator('[data-automation="jobLocation"], a[data-automation="jobLocation"]').first
-                    location = (loc_el.text_content() or "").strip() if loc_el.count() > 0 else where
+                        loc_el = art.locator('[data-automation="jobLocation"], a[data-automation="jobLocation"]').first
+                        location = (loc_el.text_content() or "").strip() if loc_el.count() > 0 else where
 
-                    snippet_el = art.locator('[data-automation="jobCardDescription"], [data-automation="jobSnippet"]').first
-                    snippet = (snippet_el.text_content() or "").strip() if snippet_el.count() > 0 else ""
+                        snippet_el = art.locator('[data-automation="jobShortDescription"], [data-automation="jobCardDescription"], [data-automation="jobSnippet"]').first
+                        snippet = (snippet_el.text_content() or "").strip() if snippet_el.count() > 0 else ""
 
-                    description = snippet
-                    if (
-                        filters.title_is_relevant(title)
-                        and filters.location_is_allowed(location)
-                        and filters.looks_truncated(snippet)
-                        and href
-                    ):
-                        full = fetch_full_description(href)
-                        if full["description"] and len(full["description"]) > len(snippet):
-                            description = full["description"]
+                        date_el = art.locator('[data-automation="jobListingDate"]').first
+                        posted_at = (date_el.text_content() or "").strip() if date_el.count() > 0 else None
 
-                    jobs.append({
-                        "company": company,
-                        "title": title,
-                        "location": location,
-                        "url": href,
-                        "posted_at": None,
-                        "description": description,
-                    })
-            browser.close()
+                        description = snippet
+                        if (
+                            filters.title_is_relevant(title)
+                            and filters.location_is_allowed(location)
+                            and filters.looks_truncated(snippet)
+                            and href
+                        ):
+                            full = fetch_full_description(href, page=details_page)
+                            if full["description"] and len(full["description"]) > len(snippet):
+                                description = full["description"]
+
+                        jobs.append({
+                            "company": company,
+                            "title": title,
+                            "location": location,
+                            "url": href,
+                            "posted_at": posted_at,
+                            "description": description,
+                        })
+            finally:
+                browser.close()
     except Exception as exc:
         print(f"[WARN] JobStreet PH scrape failed: {exc}", flush=True)
 
@@ -518,10 +565,200 @@ def fetch_linkedin_ph(params: dict) -> list[dict]:
     return jobs
 
 
+def fetch_onlinejobs(params: dict) -> list[dict]:
+    """Fetch remote client and full-time jobs from OnlineJobs.ph.
+    OnlineJobs.ph is the leading platform for international clients hiring Philippine remote talent.
+
+    Accepted params:
+        keywords   - job title / keyword query (e.g. "AI Engineer", "Software Developer")
+        max_pages  - number of pages to fetch (default 1, 30 cards per page)
+    """
+    params = dict(params)
+    keywords = params.get("keywords") or params.get("what") or "software developer"
+    max_pages = params.get("max_pages", 1)
+
+    jobs: list[dict] = []
+    seen_urls: set[str] = set()
+
+    for page_num in range(1, max_pages + 1):
+        url = f"https://www.onlinejobs.ph/jobseekers/jobsearch?jobkeyword={urllib.parse.quote_plus(keywords)}"
+        if page_num > 1:
+            url += f"&page={page_num}"
+
+        try:
+            resp = httpx.get(
+                url,
+                headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+                timeout=TIMEOUT,
+                follow_redirects=True,
+            )
+            if resp.status_code != 200:
+                break
+        except Exception as exc:
+            print(f"[WARN] OnlineJobs page {page_num} fetch failed: {exc}", flush=True)
+            break
+
+        html = resp.text
+        card_matches = re.finditer(
+            r'<a\s+href="(/jobseekers/job/[^"]+)"[^>]*>([\s\S]*?)(?:<!--\s*End\s*-->|</a>\s*(?:<!--\s*End\s*-->|(?=<a\s+href="/jobseekers/job/)|\Z))',
+            html,
+        )
+
+        found_any = False
+        for m in card_matches:
+            found_any = True
+            rel_url = m.group(1)
+            card_html = m.group(2)
+            full_url = f"https://www.onlinejobs.ph{rel_url}"
+            if full_url in seen_urls:
+                continue
+            seen_urls.add(full_url)
+
+            t_m = re.search(r'<h4[^>]*>([\s\S]*?)</h4>', card_html)
+            raw_title = t_m.group(1) if t_m else ""
+            clean_title = re.sub(r'<span[^>]*badge[^>]*>[\s\S]*?</span>', '', raw_title)
+            clean_title = unescape(re.sub(r'<[^>]+>', ' ', clean_title)).strip()
+            if not clean_title:
+                continue
+
+            date_m = re.search(r'data-temp="([^"]+)"', card_html)
+            posted_at = date_m.group(1) if date_m else None
+
+            sal_m = re.search(r'<dd[^>]*class="col"[^>]*>([\s\S]*?)</dd>', card_html)
+            salary = unescape(re.sub(r'<[^>]+>', ' ', sal_m.group(1))).strip() if sal_m else ""
+
+            desc_m = re.search(r'<div[^>]*class="[^"]*desc[^"]*"[^>]*>([\s\S]*?)</div>', card_html)
+            snippet = unescape(re.sub(r'<[^>]+>', ' ', desc_m.group(1))).strip() if desc_m else ""
+            if snippet.endswith("See More"):
+                snippet = snippet[:-8].strip()
+
+            location = "Remote (OnlineJobs.ph / International Client)"
+            description = snippet
+            if salary:
+                description = f"Salary: {salary}\n\n{snippet}"
+
+            # If relevant and teaser snippet is short, fetch full description
+            if (
+                filters.title_is_relevant(clean_title)
+                and filters.looks_truncated(snippet)
+                and full_url
+            ):
+                full = fetch_full_description(full_url)
+                if full["description"] and len(full["description"]) > len(snippet):
+                    description = full["description"]
+                    if salary and salary not in description:
+                        description = f"Salary: {salary}\n\n{description}"
+
+            jobs.append({
+                "company": "OnlineJobs.ph Client",
+                "title": clean_title,
+                "location": location,
+                "url": full_url,
+                "posted_at": posted_at,
+                "description": description,
+            })
+
+        if not found_any:
+            break
+
+    return jobs
+
+
+def fetch_remotive(params: dict) -> list[dict]:
+    """Fetch global remote software and AI jobs from Remotive's public API.
+
+    Accepted params:
+        search   - search query / keyword (e.g. "AI", "React", "Python")
+        category - Remotive category (default "software-dev")
+        limit    - maximum postings to retrieve (default 25)
+    """
+    params = dict(params)
+    search = params.get("search") or params.get("keywords") or ""
+    category = params.get("category", "software-dev")
+    limit = params.get("limit", 25)
+
+    url = f"https://remotive.com/api/remote-jobs?category={category}&limit={limit}"
+    if search:
+        url += f"&search={urllib.parse.quote_plus(search)}"
+
+    jobs: list[dict] = []
+    try:
+        resp = httpx.get(
+            url,
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+            timeout=TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+        raw_jobs = data.get("jobs", [])
+    except Exception as exc:
+        print(f"[WARN] Remotive API fetch failed: {exc}", flush=True)
+        return []
+
+    for j in raw_jobs:
+        req_loc = j.get("candidate_required_location") or "Worldwide"
+        loc = f"Remote ({req_loc})" if "remote" not in req_loc.lower() else req_loc
+        jobs.append({
+            "company": j.get("company_name", "Unknown"),
+            "title": j.get("title", ""),
+            "location": loc,
+            "url": j.get("url", ""),
+            "posted_at": j.get("publication_date"),
+            "description": j.get("description", ""),
+        })
+    return jobs
+
+
+def fetch_remoteok(params: dict) -> list[dict]:
+    """Fetch global remote jobs from RemoteOK's public API.
+
+    Accepted params:
+        tag   - tag/keyword filter (e.g. "react", "python", "ai", "dev")
+    """
+    params = dict(params)
+    tag = params.get("tag") or params.get("keywords") or ""
+    url = "https://remoteok.com/api"
+    if tag:
+        url += f"?tag={urllib.parse.quote_plus(tag)}"
+
+    jobs: list[dict] = []
+    try:
+        resp = httpx.get(
+            url,
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+            timeout=TIMEOUT,
+        )
+        if resp.status_code != 200:
+            return []
+        data = resp.json()
+    except Exception as exc:
+        print(f"[WARN] RemoteOK API fetch failed: {exc}", flush=True)
+        return []
+
+    for j in data:
+        if not isinstance(j, dict) or not j.get("position"):
+            continue
+        req_loc = j.get("location") or "Worldwide"
+        loc = f"Remote ({req_loc})" if "remote" not in req_loc.lower() else req_loc
+        jobs.append({
+            "company": j.get("company", "Unknown"),
+            "title": j.get("position", ""),
+            "location": loc,
+            "url": j.get("url", "") or j.get("apply_url", ""),
+            "posted_at": str(j.get("date") or ""),
+            "description": j.get("description", ""),
+        })
+    return jobs
+
+
 FETCHERS = {
     "jobstreet": fetch_jobstreet,
     "indeed": fetch_indeed_ph,
     "linkedin": fetch_linkedin_ph,
+    "onlinejobs": fetch_onlinejobs,
+    "remotive": fetch_remotive,
+    "remoteok": fetch_remoteok,
 }
 
 

@@ -1,15 +1,197 @@
-# Job aggregators for the Philippines job search pipeline.
-# Tailored for Fresh Graduate / Junior / Associate level positions.
+# Job aggregators for Philippine and Global Remote opportunities.
+# Tailored for:
+#   - Remote & Hybrid (at most 2-3 days onsite per week in Metro Manila / Rizal)
+#   - International Remote opportunities (direct clients, freelance, or full-time)
+#   - Fresh Graduate / Junior / Associate level positions & AI Engineering (Prompt Engineering, GenAI, LLMs).
 #
 # Platforms:
-#   - LinkedIn PH (Fast HTTP Guest Search API)
+#   - OnlineJobs.ph (Direct international clients & full-time remote for Philippine developers)
+#   - Remotive (Global remote software & AI jobs API)
+#   - RemoteOK (Global remote developer & engineer API)
+#   - LinkedIn (Fast HTTP Guest Search API — Philippines & Worldwide Remote)
 #   - JobStreet PH (Playwright headless scraper)
 #   - Indeed PH (Playwright headless scraper)
 
 aggregators:
 
-  # ─── LinkedIn Philippines (Junior / Fresh Grad Focus) ─────────────────────
-  # Fast HTTP Guest API — no login or browser required.
+  # ─── OnlineJobs.ph (International Remote Clients & Full-Time Roles) ─────────
+  # Direct foreign clients (US, Australia, UK, Canada) hiring Philippine talent.
+  # 100% remote work (contracts, client projects, or full-time).
+
+  - name: OnlineJobs.ph (AI Engineer)
+    type: onlinejobs
+    params:
+      keywords: "AI Engineer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Prompt Engineer)
+    type: onlinejobs
+    params:
+      keywords: "Prompt Engineer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Junior Software Engineer)
+    type: onlinejobs
+    params:
+      keywords: "Junior Software Engineer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Junior Developer)
+    type: onlinejobs
+    params:
+      keywords: "Junior Developer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Junior Full Stack Developer)
+    type: onlinejobs
+    params:
+      keywords: "Junior Full Stack Developer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (React Developer)
+    type: onlinejobs
+    params:
+      keywords: "React Developer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Python Developer)
+    type: onlinejobs
+    params:
+      keywords: "Python Developer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Node.js Developer)
+    type: onlinejobs
+    params:
+      keywords: "Node.js Developer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Full Stack Developer)
+    type: onlinejobs
+    params:
+      keywords: "Full Stack Developer"
+      max_pages: 1
+
+  - name: OnlineJobs.ph (Next.js Developer)
+    type: onlinejobs
+    params:
+      keywords: "Next.js"
+      max_pages: 1
+
+  # ─── Remotive (Global Remote Software & AI Engineering API) ─────────────────
+  # Verified public JSON API for global remote postings.
+
+  - name: Remotive (Remote AI Engineering)
+    type: remotive
+    params:
+      category: "software-dev"
+      search: "AI"
+      limit: 25
+
+  - name: Remotive (Remote React Developer)
+    type: remotive
+    params:
+      category: "software-dev"
+      search: "React"
+      limit: 25
+
+  - name: Remotive (Remote Python Developer)
+    type: remotive
+    params:
+      category: "software-dev"
+      search: "Python"
+      limit: 25
+
+  - name: Remotive (Remote Junior Developer)
+    type: remotive
+    params:
+      category: "software-dev"
+      search: "Junior"
+      limit: 25
+
+  - name: Remotive (Remote Full Stack)
+    type: remotive
+    params:
+      category: "software-dev"
+      search: "Full Stack"
+      limit: 25
+
+  # ─── RemoteOK (Global Remote Engineering API) ───────────────────────────────
+  # Verified public JSON API for remote developers.
+
+  - name: RemoteOK (Remote AI & Machine Learning)
+    type: remoteok
+    params:
+      tag: "ai"
+
+  - name: RemoteOK (Remote React)
+    type: remoteok
+    params:
+      tag: "react"
+
+  - name: RemoteOK (Remote Python)
+    type: remoteok
+    params:
+      tag: "python"
+
+  - name: RemoteOK (Remote JavaScript / Full Stack)
+    type: remoteok
+    params:
+      tag: "javascript"
+
+  # ─── LinkedIn Worldwide Remote (International Remote Focus) ─────────────────
+  # Queries global remote postings across other countries via Guest API.
+
+  - name: LinkedIn Remote (Junior Software Engineer - Global)
+    type: linkedin
+    params:
+      keywords: "Junior Software Engineer"
+      location: "Remote"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn Remote (Prompt Engineer - Global)
+    type: linkedin
+    params:
+      keywords: "Prompt Engineer"
+      location: "Remote"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn Remote (Junior AI Engineer - Global)
+    type: linkedin
+    params:
+      keywords: "Junior AI Engineer"
+      location: "Remote"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn Remote (Junior Full Stack Developer - Global)
+    type: linkedin
+    params:
+      keywords: "Junior Full Stack Developer"
+      location: "Remote"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn Remote (Junior React Developer - Global)
+    type: linkedin
+    params:
+      keywords: "Junior React Developer"
+      location: "Remote"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn Remote (Junior Developer - Worldwide)
+    type: linkedin
+    params:
+      keywords: "Junior Developer"
+      location: "Worldwide"
+      time_range: "r604800"
+      max_pages: 2
+
+  # ─── LinkedIn Philippines (Hybrid & Remote Focus) ───────────────────────────
+  # Fast HTTP Guest API for local Philippine market.
 
   - name: LinkedIn PH (Junior Software Engineer)
     type: linkedin
@@ -59,24 +241,40 @@ aggregators:
       time_range: "r604800"
       max_pages: 2
 
-  - name: LinkedIn PH (Entry Level Developer)
+  - name: LinkedIn PH (Prompt Engineer)
     type: linkedin
     params:
-      keywords: "Entry Level Developer"
+      keywords: "Prompt Engineer"
       location: "Philippines"
       time_range: "r604800"
       max_pages: 2
 
-  - name: LinkedIn PH (Fresh Graduate Developer)
+  - name: LinkedIn PH (Junior AI Engineer)
     type: linkedin
     params:
-      keywords: "Fresh Graduate Software Engineer"
+      keywords: "Junior AI Engineer"
       location: "Philippines"
       time_range: "r604800"
       max_pages: 2
 
-  # ─── JobStreet Philippines (Junior / Fresh Grad Focus) ───────────────────
-  # Uses Playwright to bypass Cloudflare bot checks and extract rich listings.
+  - name: LinkedIn PH (AI Engineer)
+    type: linkedin
+    params:
+      keywords: "AI Engineer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  - name: LinkedIn PH (AI Developer)
+    type: linkedin
+    params:
+      keywords: "AI Developer"
+      location: "Philippines"
+      time_range: "r604800"
+      max_pages: 2
+
+  # ─── JobStreet Philippines (Remote & Hybrid Focus) ──────────────────────────
+  # Headless browser rendering to bypass Cloudflare.
 
   - name: JobStreet PH (Junior Software Engineer)
     type: jobstreet
@@ -92,13 +290,6 @@ aggregators:
       where: "Philippines"
       max_pages: 1
 
-  - name: JobStreet PH (Junior Developer)
-    type: jobstreet
-    params:
-      what: "junior developer"
-      where: "Philippines"
-      max_pages: 1
-
   - name: JobStreet PH (Junior Full Stack Developer)
     type: jobstreet
     params:
@@ -106,29 +297,43 @@ aggregators:
       where: "Philippines"
       max_pages: 1
 
-  - name: JobStreet PH (Junior React Developer)
+  - name: JobStreet PH (Junior Developer Remote)
     type: jobstreet
     params:
-      what: "junior react developer"
+      what: "junior developer remote"
       where: "Philippines"
       max_pages: 1
 
-  - name: JobStreet PH (Junior Web Developer)
+  - name: JobStreet PH (Junior Developer Hybrid)
     type: jobstreet
     params:
-      what: "junior web developer"
+      what: "junior developer hybrid"
       where: "Philippines"
       max_pages: 1
 
-  - name: JobStreet PH (Fresh Graduate Developer)
+  - name: JobStreet PH (Prompt Engineer)
     type: jobstreet
     params:
-      what: "fresh graduate developer"
+      what: "prompt engineer"
       where: "Philippines"
       max_pages: 1
 
-  # ─── Indeed Philippines (Junior / Fresh Grad Focus) ───────────────────────
-  # Uses Playwright to scrape live search cards sorted by date.
+  - name: JobStreet PH (Junior AI Engineer)
+    type: jobstreet
+    params:
+      what: "junior ai engineer"
+      where: "Philippines"
+      max_pages: 1
+
+  - name: JobStreet PH (AI Engineer)
+    type: jobstreet
+    params:
+      what: "ai engineer"
+      where: "Philippines"
+      max_pages: 1
+
+  # ─── Indeed Philippines (Remote & Hybrid Focus) ────────────────────────────
+  # Headless browser rendering sorted by date.
 
   - name: Indeed PH (Junior Software Engineer)
     type: indeed
@@ -151,31 +356,37 @@ aggregators:
       location: "Philippines"
       sort: "date"
 
-  - name: Indeed PH (Junior Web / React Developer)
+  - name: Indeed PH (Junior Developer Remote)
     type: indeed
     params:
-      query: "junior web developer"
+      query: "junior developer remote"
       location: "Philippines"
       sort: "date"
 
-  - name: Indeed PH (Junior Frontend Developer)
+  - name: Indeed PH (Junior Developer Hybrid)
     type: indeed
     params:
-      query: "junior frontend developer"
+      query: "junior developer hybrid"
       location: "Philippines"
       sort: "date"
 
-  - name: Indeed PH (Junior Backend Developer)
+  - name: Indeed PH (Prompt Engineer)
     type: indeed
     params:
-      query: "junior backend developer"
+      query: "prompt engineer"
       location: "Philippines"
       sort: "date"
 
-  - name: Indeed PH (Entry Level / Fresh Grad Developer)
+  - name: Indeed PH (Junior AI Engineer)
     type: indeed
     params:
-      query: "entry level developer"
+      query: "junior ai engineer"
       location: "Philippines"
       sort: "date"
 
+  - name: Indeed PH (AI Engineer)
+    type: indeed
+    params:
+      query: "ai engineer"
+      location: "Philippines"
+      sort: "date"

@@ -2,8 +2,9 @@
 # directly as you refine what "in scope" means for you — no code changes
 # needed. See app/filters.py's module docstring for how they're applied.
 
-# Unambiguous junior/entry-level/fresh-grad signals that take top priority.
+# Unambiguous junior/entry-level/fresh-grad signals and prompt engineering that take top priority.
 priority_title_keywords:
+  # Junior & Entry-Level signals
   - "junior"
   - "jr."
   - "jr "
@@ -15,9 +16,26 @@ priority_title_keywords:
   - "graduate developer"
   - "graduate engineer"
   - "cadet"
+  - "intern"
+  - "internship"
+  - "trainee"
+  - "apprentice"
+  # Prompt Engineering & Early-Career AI
+  - "prompt engineer"
+  - "prompt engineering"
+  - "prompt specialist"
+  - "prompt developer"
+  - "prompt designer"
+  - "prompt writer"
+  - "prompt evaluator"
+  - "ai prompt"
+  - "junior ai"
+  - "associate ai"
+  - "entry level ai"
 
-# Title must match at least one of these general engineering keywords if not explicitly junior.
+# Title must match at least one of these general engineering or AI keywords if not explicitly junior.
 title_allow_keywords:
+  # Core Engineering & Development
   - "engineer"
   - "engineering"
   - "developer"
@@ -38,6 +56,8 @@ title_allow_keywords:
   - "software engineer"
   - "software developer"
   - "application developer"
+  - "software"
+  # Web & Backend Stack
   - "react"
   - "next.js"
   - "javascript"
@@ -47,11 +67,33 @@ title_allow_keywords:
   - "python"
   - "php"
   - "laravel"
-  - "software"
+  # AI, LLM & Prompt Engineering (Application, Prompting & Workflow Focus)
+  - "ai engineer"
+  - "ai developer"
+  - "ai engineering"
+  - "ai development"
+  - "generative ai"
+  - "gen ai"
+  - "genai"
+  - "llm engineer"
+  - "llm developer"
+  - "ai application"
+  - "ai solutions"
+  - "ai specialist"
+  - "prompt engineer"
+  - "prompt engineering"
+  - "prompt specialist"
+  - "prompt designer"
+  - "prompt writer"
+  - "prompt"
+  - "prompting"
+  - "ai trainer"
+  - "ai annotator"
+  - "model evaluation"
 
-# Drop titles matching senior/lead/management, non-target languages/stacks, or non-engineering keywords.
+# Drop titles matching senior/lead/management, non-target languages/stacks, heavy ML training/research, or non-engineering keywords.
 exclusion_keywords:
-  # Seniority dealbreakers (exclude for fresh grad / junior)
+  # Seniority dealbreakers (exclude for fresh grad / junior / early career)
   - "senior"
   - "sr."
   - "sr "
@@ -108,6 +150,24 @@ exclusion_keywords:
   - "iloilo"
   - "bacolod"
   - "davao"
+  # Heavy AI training / Model pre-training / Academic Research (not prompt engineering or application AI)
+  - "machine learning engineer"
+  - "ml engineer"
+  - "deep learning"
+  - "machine learning scientist"
+  - "ml scientist"
+  - "machine learning researcher"
+  - "ml researcher"
+  - "ai research"
+  - "ai researcher"
+  - "research scientist"
+  - "research engineer"
+  - "model training"
+  - "foundation model researcher"
+  - "nlp researcher"
+  - "computer vision"
+  - "autonomous"
+  - "robotics engineer"
   # Specialized non-web infrastructure / data / QA specializations
   - "devops"
   - "site reliability"
@@ -123,8 +183,6 @@ exclusion_keywords:
   - "data engineer"
   - "data scientist"
   - "data analyst"
-  - "machine learning engineer"
-  - "ml engineer"
   # Non-software engineering / adjacent roles
   - "accountant"
   - "accounting"
@@ -170,6 +228,21 @@ exclusion_keywords:
   - "copywriting"
   - "compliance"
   - "product marketing"
+  - "operations associate"
+  - "operations specialist"
+  - "operations manager"
+  - "sales operations"
+  - "people operations"
+  - "revenue operations"
+  - "finance"
+  - "payroll"
+  - "treasury"
+  - "human resources"
+  - "hr specialist"
+  - "customer service"
+  - "sales associate"
+  - "account management"
+  - "facilities engineer"
 
 # EDIT ME FIRST: locations to keep, as regex patterns (case-insensitive)
 # matched against the free-text location string each ATS/aggregator
@@ -178,16 +251,21 @@ exclusion_keywords:
 # of how good a fit it is. "Remote" entries require an explicit PH/Philippines
 # qualifier so we don't accidentally keep "Remote US" or "Remote UK" roles.
 # Locations to keep, matched against the free-text location string.
-# Tailored for Luzon (Metro Manila / NCR / Rizal / Cavite / Laguna / Bulacan / Pampanga / Remote).
+# Matches Metro Manila / Rizal / Luzon for Hybrid (2-3 days onsite) & Remote,
+# and matches ANY remote/global/worldwide roles worldwide (foreign countries remote only).
 location_allow_patterns:
+  # Metro Manila / NCR
   - '\bmetro\s+manila\b'
   - '\bncr\b'
   - '\bmakati\b'
+  - '\bmakati\s+city\b'
   - '\bbgc\b'
   - '\btaguig\b'
+  - '\btaguig\s+city\b'
   - '\bquezon\s+city\b'
   - '\bqc\b'
   - '\bpasig\b'
+  - '\bpasig\s+city\b'
   - '\bmandaluyong\b'
   - '\bpasay\b'
   - '\bparañaque\b'
@@ -195,6 +273,7 @@ location_allow_patterns:
   - '\bmarikina\b'
   - '\bmanila\b'
   - '\bmuntinlupa\b'
+  - '\balabang\b'
   - '\bsan\s+juan\b'
   # Rizal province
   - '\bantipolo\b'
@@ -209,16 +288,30 @@ location_allow_patterns:
   - '\bmorong\b'
   - '\brizal\b'
   - '\bluzon\b'
-  # General Philippines / Remote
+  # General Philippines
   - '\bphilippines\b'
   - '\bphilippine\b'
   - '\bpilipinas\b'
-  - "remote.*philippines"
-  - "philippines.*remote"
+  - ',\s*ph\b'
+  # Global Remote / Worldwide / International Client Work
   - '\bremote\b'
+  - '\bwork\s*from\s*home\b'
+  - '\bwfh\b'
+  - '\banywhere\b'
+  - '\bworldwide\b'
+  - '\bglobal\s*remote\b'
+  - '\bglobal\b'
+  - '\bvirtual\b'
+  - '\btelecommute\b'
+  - '\bdistributed\b'
+  - '\bonlinejobs\b'
+  - '\bhome\s+based\b'
+  - '\bhybrid\b'
+  - '\bflexible\b'
 
-# Hard location exclusions: reject Visayas, Mindanao, and specific non-Luzon hubs
+# Hard location exclusions: reject non-target PH regional on-site hubs and foreign domestic residency dealbreakers
 location_exclusion_patterns:
+  # Non-target PH regions (unless remote)
   - '\bcebu\b'
   - '\bvisayas\b'
   - '\bmindanao\b'
@@ -234,6 +327,29 @@ location_exclusion_patterns:
   - '\bzamboanga\b'
   - '\bmandaue\b'
   - '\blapu-lapu\b'
+  # Disqualifying US/domestic residency or legal constraints for remote workers
+  - '\bus\s+citizens?\s+only\b'
+  - '\bu\.s\.\s+citizens?\s+only\b'
+  - '\bsecurity\s+clearance\s+required\b'
+  - '\bactive\s+secret\s+clearance\b'
+  - '\bw2\s+only\b'
+  - '\bno\s+c2c\b'
+  - '\bmust\s+reside\s+in\s+(?:the\s+)?(?:us|usa|united\s+states|uk|canada)\b'
+  - '\bcurrently\s+located\s+in\s+(?:the\s+)?(?:us|usa|united\s+states)\b'
+
+# Workplace arrangement exclusions: drop roles that mandate 100% full-time on-site or 4-5 days in-office
+# (User preference: Remote or Hybrid with at most 2-3 times on-site per week)
+workplace_exclusion_patterns:
+  - '\b100%\s+on-?site\b'
+  - '\bfully\s+on-?site\b'
+  - '\bstrictly\s+on-?site\b'
+  - '\bon-?site\s+only\b'
+  - '\boffice-?based\s+only\b'
+  - '\b(?:4|5)\s+days\s+(?:a\s+week\s+|per\s+week\s+)?on-?site\b'
+  - '\b(?:4|5)\s+days\s+(?:a\s+week\s+|per\s+week\s+)?in\s+(?:the\s+)?office\b'
+  - '\bno\s+(?:wfh|work\s+from\s+home|remote)\b'
+  - '\bnot\s+remote\b'
+  - '\brelocation\s+required\b'
 
 # EDIT ME FIRST (along with stack_core below): JD stack dealbreakers — if
 # the description clearly requires one of these languages/frameworks and
@@ -297,6 +413,21 @@ stack_core:
   - '\bdocker\b'
   - '\baws\b'
   - '\bgithub\s+actions\b'
+  # AI, LLMs & Prompt Engineering
+  - '\bprompt\s+engineering\b'
+  - '\bprompts?\b'
+  - '\bprompting\b'
+  - '\bllms?\b'
+  - '\blarge\s+language\s+models?\b'
+  - '\bgenerative\s+ai\b'
+  - '\bgen\s*ai\b'
+  - '\bclaude\b'
+  - '\bchatgpt\b'
+  - '\bopenai\b'
+  - '\bgemini\b'
+  - '\blangchain\b'
+  - '\bllamaindex\b'
+  - '\brag\b'
 
 # Below this many characters, a JD is treated as a short aggregator teaser
 # snippet rather than a full posting (see app/filters.py's looks_truncated).

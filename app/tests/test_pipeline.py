@@ -1,7 +1,11 @@
-"""Sanity test for filters.py + dedup.py, using real sample data plus the
-actual noise patterns found in a live run on 2026-08-11 (Remote
-Poland/Spain/Australia leaking through, and non-engineering titles like
-Analyst/Manager/Marketing passing because the old filter was exclusion-only).
+"""Sanity test for filters.py + dedup.py.
+Validates:
+  - Philippine hybrid (2-3 days onsite) and remote roles PASS
+  - Global remote opportunities (US, Canada, Worldwide, OnlineJobs) PASS
+  - Foreign domestic on-site roles (e.g. SF, London, Sydney with no remote) FAIL
+  - Strict 100% on-site / 5-day in-office dealbreaker roles FAIL
+  - Seniority dealbreakers (Staff, Principal, Senior Manager) and non-engineering titles FAIL
+  - Dedup by URL and company+title works as expected
 Run with: python -m app.tests.test_pipeline
 """
 import os
@@ -9,67 +13,55 @@ from app import filters
 from app import dedup
 
 SAMPLE_JOBS = [
-    # Should PASS: real fields, Canada-eligible remote, matches title allowlist
-    {"company": "Affirm", "title": "Senior Software Engineer, Backend (Batch Infrastructure)",
-     "location": "Remote Canada", "url": "https://job-boards.greenhouse.io/affirm/jobs/1111",
+    # Should PASS: Junior Software Engineer in Makati (Hybrid 2 days onsite)
+    {"company": "Canva Philippines", "title": "Junior Software Engineer",
+     "location": "Makati, Metro Manila", "url": "https://example.com/jobs/1",
+     "description": "Hybrid setup: 2 days in office, 3 days WFH. Python and React stack."},
+
+    # Should PASS: Global Remote Python / React role (Canada Remote)
+    {"company": "GitLab", "title": "Junior Full Stack Developer",
+     "location": "Remote Canada", "url": "https://example.com/jobs/2",
      "description": "We use Python, FastAPI and React."},
-    # Should FAIL: excluded title keyword (compliance)
-    {"company": "Affirm", "title": "Compliance Lead, Canada",
-     "location": "Remote Canada", "url": "https://job-boards.greenhouse.io/affirm/jobs/7788916003",
+
+    # Should PASS: Global Remote US client via OnlineJobs.ph
+    {"company": "OnlineJobs.ph Client", "title": "AI Engineer",
+     "location": "Remote (OnlineJobs.ph / International Client)", "url": "https://example.com/jobs/3",
+     "description": "Build LLM assistants and automated agents with Python and Gemini."},
+
+    # Should FAIL: 100% on-site dealbreaker in Manila
+    {"company": "StrictCorp PH", "title": "Junior Developer",
+     "location": "Makati, Metro Manila", "url": "https://example.com/jobs/4",
+     "description": "Schedule is 100% on-site, 5 days per week in office. No work from home."},
+
+    # Should FAIL: Foreign on-site posting (no remote option)
+    {"company": "US Local Corp", "title": "Junior Software Engineer",
+     "location": "San Francisco, CA", "url": "https://example.com/jobs/5",
+     "description": "Must report to downtown SF office daily."},
+
+    # Should FAIL: Non-engineering title
+    {"company": "Canva Philippines", "title": "Marketing Operations Manager",
+     "location": "Makati, Metro Manila", "url": "https://example.com/jobs/6",
      "description": ""},
-    # Should FAIL: location not in allowlist (Remote US)
-    {"company": "Affirm", "title": "Staff Software Engineer",
-     "location": "Remote US", "url": "https://job-boards.greenhouse.io/affirm/jobs/2222",
-     "description": ""},
-    # Should FAIL: real noise from 2026-08-11 run — "Remote Poland" used to leak
-    # through the old "\bremote\b(?!.*\bus\b)" pattern.
-    {"company": "Affirm", "title": "Analytics Engineer II",
-     "location": "Remote Poland", "url": "https://job-boards.greenhouse.io/affirm/jobs/7764109003",
-     "description": ""},
-    # Should FAIL: real noise — title has no engineering keyword at all,
-    # old exclusion-only filter had nothing to catch this on.
-    {"company": "Affirm", "title": "Marketing Operations Manager",
-     "location": "Remote Canada", "url": "https://job-boards.greenhouse.io/affirm/jobs/9999",
-     "description": ""},
-    {"company": "Affirm", "title": "Senior Manager, Talent Brand",
-     "location": "Remote Canada", "url": "https://job-boards.greenhouse.io/affirm/jobs/9998",
-     "description": ""},
-    # Should PASS: real Alberta on-site posting
-    {"company": "Snorkel AI", "title": "Software Engineer — Backend",
-     "location": "Calgary, AB", "url": "https://job-boards.greenhouse.io/snorkelai/jobs/4911972004",
-     "description": "Backend role, Python and Go."},
-    # Should FAIL: excluded keyword (nurse)
-    {"company": "Some Co", "title": "Occupational Health Nurse",
-     "location": "Remote Canada", "url": "https://example.com/jobs/9999",
-     "description": ""},
-    # Should FAIL: title matches allowlist ("engineer") but JD is a stack
-    # dealbreaker — Java shop, no Python/JS/TS mentioned anywhere.
-    {"company": "BigCorp", "title": "Senior Software Engineer",
-     "location": "Remote Canada", "url": "https://example.com/jobs/8888",
-     "description": "5+ years of Java and Spring Boot required. Experience with Kafka a plus."},
-    # Should PASS: title matches, JD mentions Java AND Python — not a hard
-    # dealbreaker, worth letting through for the (future) AI step to judge.
-    {"company": "DualStackCo", "title": "Backend Engineer",
-     "location": "Remote Canada", "url": "https://example.com/jobs/7777",
-     "description": "Our platform is a mix of Java services and a newer Python/FastAPI stack."},
-    # Duplicate of the first PASS entry by URL -> should be filtered by dedup on 2nd pass
-    {"company": "Affirm", "title": "Senior Software Engineer, Backend (Batch Infrastructure)",
-     "location": "Remote Canada", "url": "https://job-boards.greenhouse.io/affirm/jobs/1111",
-     "description": "We use Python, FastAPI and React."},
-    # Repost under a new URL, same company+title -> should be caught by company+title dedup
-    {"company": "Affirm", "title": "Senior Software Engineer, Backend (Batch Infrastructure)",
-     "location": "Remote Canada", "url": "https://job-boards.greenhouse.io/affirm/jobs/3333-repost",
-     "description": "We use Python, FastAPI and React."},
-    # Should PASS: real Lever sample (AltaML), Edmonton without "Canada"/"AB" in the string
-    {"company": "AltaML", "title": "Intermediate Full Stack Software Engineer",
-     "location": "Edmonton, Calgary", "url": "https://jobs.lever.co/altaml/22d02404-b9c9-4b77-9448-add55d961444",
-     "description": "Python and React experience preferred."},
-    # Should PASS: real 2026-08-11 false-positive fix — "Software Engineer"
-    # is an unambiguous PRIORITY_TITLE_KEYWORDS match, so the "marketing"
-    # substring no longer trips EXCLUSION_KEYWORDS.
-    {"company": "Warner Music Group", "title": "Software Engineer, Automated Marketing",
-     "location": "Alberta, Canada", "url": "https://www.adzuna.ca/details/5702928490",
-     "description": "Build automated marketing tooling. Python and React."},
+
+    # Should FAIL: Seniority dealbreaker (Staff level)
+    {"company": "GitLab", "title": "Staff Software Engineer",
+     "location": "Remote", "url": "https://example.com/jobs/7",
+     "description": "10+ years experience required."},
+
+    # Should FAIL: Stack dealbreaker (Java/Spring Boot only, no core stack)
+    {"company": "LegacyCorp", "title": "Junior Backend Developer",
+     "location": "Remote - Worldwide", "url": "https://example.com/jobs/8",
+     "description": "5+ years of Java and Spring Boot required."},
+
+    # Duplicate of entry #1 by URL -> caught by dedup
+    {"company": "Canva Philippines", "title": "Junior Software Engineer",
+     "location": "Makati, Metro Manila", "url": "https://example.com/jobs/1",
+     "description": "Python and React stack."},
+
+    # Repost of entry #1 with new URL -> caught by company+title dedup
+    {"company": "Canva Philippines", "title": "Junior Software Engineer",
+     "location": "Makati, Metro Manila", "url": "https://example.com/jobs/1-repost",
+     "description": "Python and React stack."},
 ]
 
 TEST_DB = "data/test_seen_jobs.sqlite3"
@@ -83,7 +75,7 @@ def main():
     filtered = []
     for job in SAMPLE_JOBS:
         ok = filters.passes_filters(job)
-        print(f"{'PASS' if ok else 'DROP':5s} | {job['company']:14s} | {job['title'][:50]:50s} | {job['location']}")
+        print(f"{'PASS' if ok else 'DROP':5s} | {job['company']:20s} | {job['title'][:45]:45s} | {job['location']}")
         if ok:
             filtered.append(job)
 
@@ -96,36 +88,39 @@ def main():
             if dedup.is_new(conn, job):
                 dedup.mark_seen(conn, job)
                 kept.append(job)
-                print(f"NEW  | {job['company']:14s} | {job['title'][:50]:50s} | {job['url']}")
+                print(f"NEW  | {job['company']:20s} | {job['title'][:45]:45s} | {job['url']}")
             else:
-                print(f"DUPE | {job['company']:14s} | {job['title'][:50]:50s} | {job['url']}")
+                print(f"DUPE | {job['company']:20s} | {job['title'][:45]:45s} | {job['url']}")
 
     print(f"\nFinal candidates after filters+dedup: {len(kept)}")
 
-    # Assertions to make this a real check, not just eyeballing.
-    # PASS: Affirm SWE (x1 unique after dedup), Snorkel AI Calgary,
-    # DualStackCo (mixed stack, not a hard dealbreaker), AltaML.
-    # DROP: Compliance Lead, Remote US, Remote Poland, Marketing Ops Manager,
-    # Senior Manager Talent Brand, Occupational Health Nurse, BigCorp
-    # (Java-only dealbreaker).
-    assert len(filtered) == 7, f"expected 7 to pass all filters, got {len(filtered)}"
-    assert len(kept) == 5, f"expected 5 unique candidates after dedup, got {len(kept)}"
+    # 3 unique pass filters (Canva SWE, GitLab SWE, OnlineJobs AI Engineer)
+    # Entry 1 was duplicated twice (once by URL, once by title), so 5 total pass filter, 3 unique kept
+    assert len(filtered) == 5, f"expected 5 to pass filters, got {len(filtered)}"
+    assert len(kept) == 3, f"expected 3 unique after dedup, got {len(kept)}"
 
-    # Targeted unit checks for the specific bugs found in the 2026-08-11 run.
-    assert not filters.location_is_allowed("Remote Poland")
-    assert not filters.location_is_allowed("Remote Spain")
-    assert not filters.location_is_allowed("Remote Australia")
+    # Specific unit checks
+    assert filters.location_is_allowed("Remote Poland")
+    assert filters.location_is_allowed("Remote Australia")
     assert filters.location_is_allowed("Remote Canada")
-    assert filters.location_is_allowed("Calgary, AB")
+    assert filters.location_is_allowed("Makati City, Metro Manila")
+    assert filters.location_is_allowed("Antipolo, Rizal")
+    assert not filters.location_is_allowed("San Francisco, CA")
+    assert not filters.location_is_allowed("London, United Kingdom")
+    assert not filters.location_is_allowed("Cebu City")
+
+    assert filters.workplace_is_disqualified("Makati", "Must be 100% on-site, 5 days a week in office.")
+    assert not filters.workplace_is_disqualified("Makati", "Hybrid setup: 2 days in office, 3 days remote.")
+
     assert not filters.title_is_relevant("Marketing Operations Manager")
-    assert not filters.title_is_relevant("Senior Manager, Talent Brand")
-    assert not filters.title_is_relevant("Compliance Lead, Canada")
-    assert filters.title_is_relevant("Senior Software Engineer, Backend")
-    assert filters.title_is_relevant("Software Engineer, Automated Marketing")
-    assert not filters.title_is_relevant("Sales Engineer")  # priority list shouldn't rescue this
+    assert not filters.title_is_relevant("Staff Software Engineer")
+    assert filters.title_is_relevant("Junior Software Engineer")
+    assert filters.title_is_relevant("Prompt Engineer")
+    assert filters.title_is_relevant("AI Engineer")
+
     assert filters.jd_stack_mismatch("5+ years of Java and Spring Boot required.")
     assert not filters.jd_stack_mismatch("Java services and a Python/FastAPI stack.")
-    assert not filters.jd_stack_mismatch("")  # no JD available -> don't reject on stack alone
+    assert not filters.jd_stack_mismatch("")
 
     print("\nAll assertions passed.")
 
